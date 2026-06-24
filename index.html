@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>カメラ映像 & 指定ファイル名保存</title>
+    <title>カメラ映像 & 文字位置ドラッグ移動機能</title>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -22,6 +22,7 @@
             padding: 20px;
             border-radius: 8px;
             box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+            box-sizing: border-box;
         }
 
         .form-group {
@@ -42,7 +43,6 @@
             font-size: 16px;
         }
 
-        /* 映像表示エリア */
         .preview-area {
             position: relative;
             width: 100%;
@@ -51,19 +51,22 @@
             border-radius: 4px;
             overflow: hidden;
             aspect-ratio: 4 / 3;
+            /* ドラッグ操作時のブラウザ固有のスクロールや選択挙動を抑止 */
+            touch-action: none;
+            user-select: none;
         }
 
         canvas {
             width: 100%;
             height: 100%;
             display: block;
+            cursor: move; /* マウスホバー時に移動アイコンにする */
         }
 
         video {
             display: none;
         }
 
-        /* 撮影・保存ボタン */
         .action-area {
             margin-top: 20px;
             display: flex;
@@ -82,23 +85,15 @@
             box-shadow: 0 4px 10px rgba(0,123,255,0.3);
             transition: all 0.2s ease;
         }
-
-        .save-btn:hover {
-            background-color: #0056b3;
-            transform: translateY(-2px);
-        }
-
-        .save-btn:active {
-            transform: translateY(0);
-        }
+        .save-btn:hover { background-color: #0056b3; transform: translateY(-2px); }
+        .save-btn:active { transform: translateY(0); }
     </style>
 </head>
 <body>
 
 <div class="container">
-    <h2>カメラ情報重ね合わせ & 指定名保存</h2>
+    <h2>カメラ情報重ね合わせ（位置移動対応）</h2>
 
-    <!-- 入力項目 -->
     <div class="form-group">
         <label for="idInput">IDナンバー:</label>
         <input type="text" id="idInput" value="ID-12345">
@@ -118,18 +113,15 @@
         </select>
     </div>
 
-    <!-- カメラと文字を描画するエリア -->
     <div class="preview-area">
         <canvas id="cameraCanvas" width="640" height="480"></canvas>
     </div>
 
-    <!-- 保存用ボタン -->
     <div class="action-area">
         <button class="save-btn" id="saveBtn">📸 撮影して画像を保存</button>
     </div>
 </div>
 
-<!-- カメラ映像の受け取り用（非表示） -->
 <video id="webcamVideo" autoplay playsinline></video>
 
 <script>
@@ -142,87 +134,176 @@
     const locationInput = document.getElementById('locationInput');
     const statusSelect = document.getElementById('statusSelect');
 
-    // カメラの起動処理
+    // 背景帯のサイズと初期座標（左上）
+    const rectW = 260;
+    const rectH = 150;
+    let rectX = 10;
+    let rectY = 10;
+
+    // ドラッグ管理用の変数
+    let isDragging = false;
+    let dragOffsetX = 0;
+    let dragOffsetY = 0;
+
     async function startCamera() {
         try {
             const stream = await navigator.mediaDevices.getUserMedia({
-                video: { facingMode: "environment" },
+                video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } },
                 audio: false
             });
             video.srcObject = stream;
             video.play();
         } catch (err) {
-            alert("カメラの起動に失敗しました。カメラのアクセス権限を許可してください。");
+            alert("カメラの起動に失敗しました。アクセス権限を確認してください。");
             console.error("Camera error: ", err);
         }
     }
 
-    // ファイル名用の日付文字列 (YYYYMMDD形式)
     function getFileDateString() {
         const now = new Date();
-        const yyyy = now.getFullYear();
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const dd = String(now.getDate()).padStart(2, '0');
-        return `${yyyy}${mm}${dd}`;
+        return `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(now.getDate()).padStart(2, '0')}`;
     }
 
-    // 画面表示用の日付文字列 (YYYY/MM/DD形式)
     function getDisplayDateString() {
         const now = new Date();
-        const yyyy = now.getFullYear();
-        const mm = String(now.getMonth() + 1).padStart(2, '0');
-        const dd = String(now.getDate()).padStart(2, '0');
-        return `${yyyy}/${mm}/${dd}`;
+        return `${now.getFullYear()}/${String(now.getMonth() + 1).padStart(2, '0')}/${String(now.getDate()).padStart(2, '0')}`;
     }
 
-    // Canvasへの描画ループ処理
+    // Canvasへの描画ループ
     function drawCanvas() {
         if (video.readyState === video.HAVE_ENOUGH_DATA) {
-            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            const vWidth = video.videoWidth;
+            const vHeight = video.videoHeight;
+            const cWidth = canvas.width;
+            const cHeight = canvas.height;
 
-            // 背景黒帯
+            const vRatio = vWidth / vHeight;
+            const cRatio = cWidth / cHeight;
+
+            let sX, sY, sWidth, sHeight;
+            if (vRatio > cRatio) {
+                sHeight = vHeight;
+                sWidth = vHeight * cRatio;
+                sX = (vWidth - sWidth) / 2;
+                sY = 0;
+            } else {
+                sWidth = vWidth;
+                sHeight = vWidth / cRatio;
+                sX = 0;
+                sY = (vHeight - sHeight) / 2;
+            }
+
+            ctx.drawImage(video, sX, sY, sWidth, sHeight, 0, 0, cWidth, cHeight);
+
+            // 1. ドラッグ中または指定位置の背景黒帯を描画
             ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
-            ctx.fillRect(10, 10, 260, 150);
+            ctx.fillRect(rectX, rectY, rectW, rectH);
 
-            // テキスト基本設定
+            // 2. テキスト描画設定
             ctx.fillStyle = "#ffffff";
             ctx.font = "bold 20px Arial, sans-serif";
             ctx.textAlign = "left";
 
-            // 文字描画
-            ctx.fillText("ID: " + idInput.value, 25, 45);
-            ctx.fillText("場所: " + locationInput.value, 25, 80);
-            ctx.fillText("日付: " + getDisplayDateString(), 25, 115);
+            // 帯の現在位置を基準に文字を配置（パディング計算）
+            const textStartX = rectX + 15;
+            ctx.fillText("ID: " + idInput.value, textStartX, rectY + 35);
+            ctx.fillText("場所: " + locationInput.value, textStartX, rectY + 70);
+            ctx.fillText("日付: " + getDisplayDateString(), textStartX, rectY + 105);
 
-            // ステータス別の色分け
             if (statusSelect.value === "作業前") ctx.fillStyle = "#ffc107";
             else if (statusSelect.value === "作業中") ctx.fillStyle = "#007bff";
             else if (statusSelect.value === "作業後") ctx.fillStyle = "#28a745";
             
-            ctx.fillText("状態: " + statusSelect.value, 25, 150);
+            ctx.fillText("状態: " + statusSelect.value, textStartX, rectY + 140);
         }
         requestAnimationFrame(drawCanvas);
     }
 
-    // 画像のダウンロード保存処理（ファイル名指定ルール適用）
-    saveBtn.addEventListener('click', () => {
-        // 1. Canvasの描画内容をデータ化
-        const imageUrl = canvas.toDataURL('image/jpeg', 0.9);
+    // --- ドラッグ・タッチ操作のインタラクションロジック ---
 
-        // 2. ダウンロード用のリンクを作成
+    // 画面（CSS上のサイズ）からCanvas内部のピクセル座標（640x480）に変換するヘルパー関数
+    function getCanvasCoords(e) {
+        const rect = canvas.getBoundingClientRect();
+        // マウスイベントかタッチイベントかを判定
+        const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+        const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+        
+        return {
+            x: ((clientX - rect.left) / rect.width) * canvas.width,
+            y: ((clientY - rect.top) / rect.height) * canvas.height
+        };
+    }
+
+    // ドラッグ開始（マウス・タッチ共通）
+    function startDrag(e) {
+        const coords = getCanvasCoords(e);
+        // タップされた位置が、現在描画されている黒帯の範囲内かどうかを判定
+        if (coords.x >= rectX && coords.x <= rectX + rectW && coords.y >= rectY && coords.y <= rectY + rectH) {
+            isDragging = true;
+            dragOffsetX = coords.x - rectX;
+            dragOffsetY = coords.y - rectY;
+        }
+    }
+
+    // ドラッグ中（追従処理）
+    function moveDrag(e) {
+        if (!isDragging) return;
+        if (e.cancelable) e.preventDefault(); // スクロール防止
+
+        const coords = getCanvasCoords(e);
+        // キャンバスからはみ出さないように位置を自由に移動
+        rectX = Math.max(0, Math.min(canvas.width - rectW, coords.x - dragOffsetX));
+        rectY = Math.max(0, Math.min(canvas.height - rectH, coords.y - dragOffsetY));
+    }
+
+    // ドラッグ終了（四隅へスナップさせる処理）
+    function endDrag() {
+        if (!isDragging) return;
+        isDragging = false;
+
+        // 四隅（左上、右上、左下、右下）の境界位置を定義
+        const centerX = canvas.width / 2;
+        const centerY = canvas.height / 2;
+
+        const pad = 10; // 外枠からの余白
+
+        // 左右の判定
+        if (rectX + rectW / 2 < centerX) {
+            rectX = pad; // 左側
+        } else {
+            rectX = canvas.width - rectW - pad; // 右側
+        }
+
+        // 上下の判定
+        if (rectY + rectH / 2 < centerY) {
+            rectY = pad; // 上側
+        } else {
+            rectY = canvas.height - rectH - pad; // 下側
+        }
+    }
+
+    // イベントリスナーの登録（PC用マウスイベント）
+    canvas.addEventListener('mousedown', startDrag);
+    window.addEventListener('mousemove', moveDrag);
+    window.addEventListener('mouseup', endDrag);
+
+    // イベントリスナーの登録（スマホ用タッチイベント）
+    canvas.addEventListener('touchstart', startDrag, { passive: false });
+    window.addEventListener('touchmove', moveDrag, { passive: false });
+    window.addEventListener('touchend', endDrag);
+
+
+    // 保存処理
+    saveBtn.addEventListener('click', () => {
+        const imageUrl = canvas.toDataURL('image/jpeg', 0.9);
         const downloadLink = document.createElement('a');
         downloadLink.href = imageUrl;
 
-        // 3. 【修正】ファイル名ルール：ID_場所_日付.jpg
-        // Windows等でファイル名に使えない禁止文字（\ / : * ? " < > |）を空文字に置き換える安全処理付き
         const safeId = idInput.value.replace(/[\/\\:\*\?"<>\|]/g, '');
         const safeLocation = locationInput.value.replace(/[\/\\:\*\?"<>\|]/g, '');
         const dateStr = getFileDateString();
 
-        const fileName = `${safeId}_${safeLocation}_${dateStr}.jpg`;
-        downloadLink.download = fileName;
-
-        // 4. 実行
+        downloadLink.download = `${safeId}_${safeLocation}_${dateStr}.jpg`;
         document.body.appendChild(downloadLink);
         downloadLink.click();
         document.body.removeChild(downloadLink);
