@@ -1,0 +1,240 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>カメラ映像 & 指定ファイル名保存</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 0;
+            padding: 20px;
+            background-color: #f0f2f5;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+
+        .container {
+            width: 100%;
+            max-width: 640px;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 4px 6px rgba(0,0,0,0.1);
+        }
+
+        .form-group {
+            margin-bottom: 15px;
+        }
+        label {
+            display: block;
+            margin-bottom: 5px;
+            font-weight: bold;
+            font-size: 14px;
+        }
+        input[type="text"], select {
+            width: 100%;
+            padding: 10px;
+            border: 1px solid #ccc;
+            border-radius: 4px;
+            box-sizing: border-box;
+            font-size: 16px;
+        }
+
+        /* 映像表示エリア */
+        .preview-area {
+            position: relative;
+            width: 100%;
+            margin-top: 15px;
+            background: #000;
+            border-radius: 4px;
+            overflow: hidden;
+            aspect-ratio: 4 / 3;
+        }
+
+        canvas {
+            width: 100%;
+            height: 100%;
+            display: block;
+        }
+
+        video {
+            display: none;
+        }
+
+        /* 撮影・保存ボタン */
+        .action-area {
+            margin-top: 20px;
+            display: flex;
+            justify-content: center;
+        }
+
+        .save-btn {
+            background-color: #007bff;
+            color: white;
+            border: none;
+            padding: 12px 30px;
+            font-size: 18px;
+            font-weight: bold;
+            border-radius: 25px;
+            cursor: pointer;
+            box-shadow: 0 4px 10px rgba(0,123,255,0.3);
+            transition: all 0.2s ease;
+        }
+
+        .save-btn:hover {
+            background-color: #0056b3;
+            transform: translateY(-2px);
+        }
+
+        .save-btn:active {
+            transform: translateY(0);
+        }
+    </style>
+</head>
+<body>
+
+<div class="container">
+    <h2>カメラ情報重ね合わせ & 指定名保存</h2>
+
+    <!-- 入力項目 -->
+    <div class="form-group">
+        <label for="idInput">IDナンバー:</label>
+        <input type="text" id="idInput" value="ID-12345">
+    </div>
+    
+    <div class="form-group">
+        <label for="locationInput">場所:</label>
+        <input type="text" id="locationInput" value="第1会議室">
+    </div>
+
+    <div class="form-group">
+        <label for="statusSelect">作業ステータス:</label>
+        <select id="statusSelect">
+            <option value="作業前">作業前</option>
+            <option value="作業中">作業中</option>
+            <option value="作業後">作業後</option>
+        </select>
+    </div>
+
+    <!-- カメラと文字を描画するエリア -->
+    <div class="preview-area">
+        <canvas id="cameraCanvas" width="640" height="480"></canvas>
+    </div>
+
+    <!-- 保存用ボタン -->
+    <div class="action-area">
+        <button class="save-btn" id="saveBtn">📸 撮影して画像を保存</button>
+    </div>
+</div>
+
+<!-- カメラ映像の受け取り用（非表示） -->
+<video id="webcamVideo" autoplay playsinline></video>
+
+<script>
+    const video = document.getElementById('webcamVideo');
+    const canvas = document.getElementById('cameraCanvas');
+    const ctx = canvas.getContext('2d');
+    const saveBtn = document.getElementById('saveBtn');
+
+    const idInput = document.getElementById('idInput');
+    const locationInput = document.getElementById('locationInput');
+    const statusSelect = document.getElementById('statusSelect');
+
+    // カメラの起動処理
+    async function startCamera() {
+        try {
+            const stream = await navigator.mediaDevices.getUserMedia({
+                video: { facingMode: "environment" },
+                audio: false
+            });
+            video.srcObject = stream;
+            video.play();
+        } catch (err) {
+            alert("カメラの起動に失敗しました。カメラのアクセス権限を許可してください。");
+            console.error("Camera error: ", err);
+        }
+    }
+
+    // ファイル名用の日付文字列 (YYYYMMDD形式)
+    function getFileDateString() {
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        return `${yyyy}${mm}${dd}`;
+    }
+
+    // 画面表示用の日付文字列 (YYYY/MM/DD形式)
+    function getDisplayDateString() {
+        const now = new Date();
+        const yyyy = now.getFullYear();
+        const mm = String(now.getMonth() + 1).padStart(2, '0');
+        const dd = String(now.getDate()).padStart(2, '0');
+        return `${yyyy}/${mm}/${dd}`;
+    }
+
+    // Canvasへの描画ループ処理
+    function drawCanvas() {
+        if (video.readyState === video.HAVE_ENOUGH_DATA) {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+            // 背景黒帯
+            ctx.fillStyle = "rgba(0, 0, 0, 0.5)";
+            ctx.fillRect(10, 10, 260, 150);
+
+            // テキスト基本設定
+            ctx.fillStyle = "#ffffff";
+            ctx.font = "bold 20px Arial, sans-serif";
+            ctx.textAlign = "left";
+
+            // 文字描画
+            ctx.fillText("ID: " + idInput.value, 25, 45);
+            ctx.fillText("場所: " + locationInput.value, 25, 80);
+            ctx.fillText("日付: " + getDisplayDateString(), 25, 115);
+
+            // ステータス別の色分け
+            if (statusSelect.value === "作業前") ctx.fillStyle = "#ffc107";
+            else if (statusSelect.value === "作業中") ctx.fillStyle = "#007bff";
+            else if (statusSelect.value === "作業後") ctx.fillStyle = "#28a745";
+            
+            ctx.fillText("状態: " + statusSelect.value, 25, 150);
+        }
+        requestAnimationFrame(drawCanvas);
+    }
+
+    // 画像のダウンロード保存処理（ファイル名指定ルール適用）
+    saveBtn.addEventListener('click', () => {
+        // 1. Canvasの描画内容をデータ化
+        const imageUrl = canvas.toDataURL('image/jpeg', 0.9);
+
+        // 2. ダウンロード用のリンクを作成
+        const downloadLink = document.createElement('a');
+        downloadLink.href = imageUrl;
+
+        // 3. 【修正】ファイル名ルール：ID_場所_日付.jpg
+        // Windows等でファイル名に使えない禁止文字（\ / : * ? " < > |）を空文字に置き換える安全処理付き
+        const safeId = idInput.value.replace(/[\/\\:\*\?"<>\|]/g, '');
+        const safeLocation = locationInput.value.replace(/[\/\\:\*\?"<>\|]/g, '');
+        const dateStr = getFileDateString();
+
+        const fileName = `${safeId}_${safeLocation}_${dateStr}.jpg`;
+        downloadLink.download = fileName;
+
+        // 4. 実行
+        document.body.appendChild(downloadLink);
+        downloadLink.click();
+        document.body.removeChild(downloadLink);
+    });
+
+    window.addEventListener('DOMContentLoaded', () => {
+        startCamera();
+        video.addEventListener('loadedmetadata', () => {
+            requestAnimationFrame(drawCanvas);
+        });
+    });
+</script>
+
+</body>
+</html>
