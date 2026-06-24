@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>カメラ映像 & 文字位置ドラッグ移動機能</title>
+    <title>工事看板付 撮影</title>
     <style>
         body {
             font-family: Arial, sans-serif;
@@ -92,16 +92,21 @@
 <body>
 
 <div class="container">
-    <h2>カメラ情報重ね合わせ（位置移動対応）</h2>
+    <h2>工事写真 カメラ</h2>
+        
+    <div class="form-group">
+        <label for="constructionNameInput">工事名称:</label>
+        <input type="text" id="constructionNameInput" value="">
+    </div>
 
     <div class="form-group">
-        <label for="idInput">IDナンバー:</label>
-        <input type="text" id="idInput" value="ID-12345">
+        <label for="idInput">ID:</label>
+        <input type="text" id="idInput" value="">
     </div>
     
     <div class="form-group">
         <label for="locationInput">場所:</label>
-        <input type="text" id="locationInput" value="第1会議室">
+        <input type="text" id="locationInput" value="">
     </div>
 
     <div class="form-group">
@@ -110,11 +115,12 @@
             <option value="作業前">作業前</option>
             <option value="作業中">作業中</option>
             <option value="作業後">作業後</option>
+            <option value="ｻｲﾚﾝﾊﾟﾀｰﾝ書込">サイレンパターン書込</option>
         </select>
     </div>
 
     <div class="preview-area">
-        <canvas id="cameraCanvas" width="640" height="480"></canvas>
+        <canvas id="cameraCanvas" width="1280" height="960"></canvas>
     </div>
 
     <div class="action-area">
@@ -130,13 +136,14 @@
     const ctx = canvas.getContext('2d');
     const saveBtn = document.getElementById('saveBtn');
 
+    const constructionNameInput=document.getElementById('constructionNameInput')
     const idInput = document.getElementById('idInput');
     const locationInput = document.getElementById('locationInput');
     const statusSelect = document.getElementById('statusSelect');
 
     // 背景帯のサイズと初期座標（左上）
-    const rectW = 260;
-    const rectH = 150;
+    const rectW = 360;
+    const rectH = 200;
     let rectX = 10;
     let rectY = 10;
 
@@ -206,15 +213,16 @@
 
             // 帯の現在位置を基準に文字を配置（パディング計算）
             const textStartX = rectX + 15;
-            ctx.fillText("ID: " + idInput.value, textStartX, rectY + 35);
-            ctx.fillText("場所: " + locationInput.value, textStartX, rectY + 70);
-            ctx.fillText("日付: " + getDisplayDateString(), textStartX, rectY + 105);
+            ctx.fillText("工事名: " + constructionNameInput.value, textStartX, rectY + 35);
+            ctx.fillText("ID: " + idInput.value, textStartX, rectY + 70);
+            ctx.fillText("場所: " + locationInput.value, textStartX, rectY + 105);
+            ctx.fillText("日付: " + getDisplayDateString(), textStartX, rectY + 140);
 
             if (statusSelect.value === "作業前") ctx.fillStyle = "#ffc107";
             else if (statusSelect.value === "作業中") ctx.fillStyle = "#007bff";
             else if (statusSelect.value === "作業後") ctx.fillStyle = "#28a745";
-            
-            ctx.fillText("状態: " + statusSelect.value, textStartX, rectY + 140);
+            else if (statusSelect.value === "サイレンパターン書込") ctx.fillStyle = "#00ffff";
+            ctx.fillText("状態: " + statusSelect.value, textStartX, rectY + 175);
         }
         requestAnimationFrame(drawCanvas);
     }
@@ -301,13 +309,15 @@
 
         const safeId = idInput.value.replace(/[\/\\:\*\?"<>\|]/g, '');
         const safeLocation = locationInput.value.replace(/[\/\\:\*\?"<>\|]/g, '');
+        const safeStatus = statusSelect.value;
         const dateStr = getFileDateString();
 
-        downloadLink.download = `${safeId}_${safeLocation}_${dateStr}.jpg`;
+        downloadLink.download = `${safeId}_${safeLocation}_${safeStatus}.jpg`;//_${dateStr}.jpg`;
         document.body.appendChild(downloadLink);
         downloadLink.click();
         document.body.removeChild(downloadLink);
     });
+
 
     window.addEventListener('DOMContentLoaded', () => {
         startCamera();
